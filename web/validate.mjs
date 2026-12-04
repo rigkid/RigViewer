@@ -8,14 +8,22 @@
 /** Schemas this viewer knows how to present (keep in sync with parse.mjs). */
 export const VIEWER_KNOWN_KEYS = [
 	"rig.meta.named",
+	"rig.spatial.vertex",
+	"rig.spatial.frame",
+	"rig.spatial.anchor",
 	"rig.spatial.transform",
 	"rig.spatial.relationship",
 	"rig.spatial.camera",
 	"rig.spatial.group",
 	"rig.spatial.layer",
 	"rig.render.visibility",
+	"rig.render.blend",
+	"rig.render.depth",
+	"rig.render.environment",
+	"rig.render.sprite",
 	"rig.interact.selectable",
 	"rig.paint.fill_stroke",
+	"rig.paint.stroke_style",
 	"rig.paint.solid",
 	"rig.geometry.rectangle",
 	"rig.geometry.ellipse",
@@ -37,6 +45,13 @@ export const VIEWER_KNOWN_KEYS = [
 	"rig.render.material",
 	"rig.render.light",
 	"rig.media.code",
+	"rig.media.asset_ref",
+	"rig.anim.skeleton",
+	"rig.anim.bind",
+	"rig.anim.skin",
+	"rig.anim.clip",
+	"rig.anim.track",
+	"rig.anim.blend",
 	"rig.story.flow",
 	"rig.story.paragraph",
 	"rig.story.paragraph_style",
@@ -342,7 +357,10 @@ export function validateDocument(input) {
 		const hasStory = doc.entities.some(
 			(e) => e?.components && e.components["rig.story.flow"],
 		);
-		if (!hasCode && !hasStory) {
+		const hasPaint = doc.entities.some(
+			(e) => e?.components && e.components["rig.paint.solid"],
+		);
+		if (!hasCode && !hasStory && !hasPaint) {
 			warnings.push(
 				issue(
 					"warn",

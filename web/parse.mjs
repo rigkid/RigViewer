@@ -10,14 +10,22 @@
 
 const KNOWN_PASS = new Set([
 	"rig.meta.named",
+	"rig.spatial.vertex",
+	"rig.spatial.frame",
+	"rig.spatial.anchor",
 	"rig.spatial.transform",
 	"rig.spatial.relationship",
 	"rig.spatial.camera",
 	"rig.spatial.group",
 	"rig.spatial.layer",
 	"rig.render.visibility",
+	"rig.render.blend",
+	"rig.render.depth",
+	"rig.render.environment",
+	"rig.render.sprite",
 	"rig.interact.selectable",
 	"rig.paint.fill_stroke",
+	"rig.paint.stroke_style",
 	"rig.geometry.rectangle",
 	"rig.geometry.ellipse",
 	"rig.geometry.line",
@@ -39,6 +47,13 @@ const KNOWN_PASS = new Set([
 	"rig.render.material",
 	"rig.render.light",
 	"rig.media.code",
+	"rig.media.asset_ref",
+	"rig.anim.skeleton",
+	"rig.anim.bind",
+	"rig.anim.skin",
+	"rig.anim.clip",
+	"rig.anim.track",
+	"rig.anim.blend",
 	"rig.story.flow",
 	"rig.story.paragraph",
 	"rig.story.paragraph_style",
@@ -138,7 +153,7 @@ function roundedRectPath(x, y, w, h, r) {
 	return pts;
 }
 
-function ellipsePoints(cx, cy, rx, ry, segments = 48) {
+function ellipsePoints(cx, cy, rx, ry, segments = 96) {
 	const pts = [];
 	for (let i = 0; i < segments; i++) {
 		const a = (i * 2 * Math.PI) / segments;
@@ -147,7 +162,7 @@ function ellipsePoints(cx, cy, rx, ry, segments = 48) {
 	return pts;
 }
 
-function arcPoints(cx, cy, radius, startDeg, endDeg, pie, segments = 48) {
+function arcPoints(cx, cy, radius, startDeg, endDeg, pie, segments = 96) {
 	const start = (startDeg * Math.PI) / 180;
 	const end = (endDeg * Math.PI) / 180;
 	let sweep = end - start;
@@ -162,7 +177,7 @@ function arcPoints(cx, cy, radius, startDeg, endDeg, pie, segments = 48) {
 	return pts;
 }
 
-function ringPoints(cx, cy, outer, inner, segments = 48) {
+function ringPoints(cx, cy, outer, inner, segments = 96) {
 	const outerPts = ellipsePoints(cx, cy, outer, outer, segments);
 	const innerPts = ellipsePoints(cx, cy, inner, inner, segments).reverse();
 	return { outer: outerPts, inner: innerPts };
@@ -684,8 +699,10 @@ export function parseDocument(doc) {
 		if (c["rig.geometry.sphere"]) {
 			const sph = c["rig.geometry.sphere"];
 			const radius = sph.radius ?? 1;
-			expand(wx - radius, wy - radius, wz - radius);
-			expand(wx + radius, wy + radius, wz + radius);
+			const maxS = Math.max(Math.abs(scale[0] ?? 1), Math.abs(scale[1] ?? 1), Math.abs(scale[2] ?? 1));
+			const worldR = radius * maxS;
+			expand(wx - worldR, wy - worldR, wz - worldR);
+			expand(wx + worldR, wy + worldR, wz + worldR);
 			geometryCount++;
 			drawables.push({
 				id: e.id,
@@ -702,23 +719,38 @@ export function parseDocument(doc) {
 		}
 	}
 
-	// Include binding clamps in framing so animated travel stays on screen.
+	// Include binding travel (LFO amplitude + clamps) in framing so orbiting /
+	// oscillating entities stay centered and on screen.
+	const lfoById = new Map(lfos.map((l) => [l.id, l]));
 	for (const b of bindings) {
 		const tr = transforms[b.target];
 		if (!tr) continue;
 		const key = b.propertyKey || "";
-		if (key === "position.x" || key === "position.y") {
-			const axis = key === "position.x" ? 0 : 1;
-			const base = tr.position[axis];
-			const lo = b.min != null ? b.min : base;
-			const hi = b.max != null ? b.max : base;
-			if (axis === 0) {
-				expand(lo, tr.position[1]);
-				expand(hi, tr.position[1]);
-			} else {
-				expand(tr.position[0], lo);
-				expand(tr.position[0], hi);
-			}
+		const axis = key === "position.x" ? 0 : key === "position.y" ? 1 : key === "position.z" ? 2 : -1;
+		if (axis < 0) continue;
+		const base = tr.position[axis] ?? 0;
+		const lfo = lfoById.get(b.source);
+		const depth = b.depth ?? 1;
+		let lo = base;
+		let hi = base;
+		if (lfo) {
+			const off = (lfo.offset ?? 0) * depth;
+			const amp = Math.abs((lfo.amplitude ?? 1) * depth);
+			lo = b.additive ? base + off - amp : off - amp;
+			hi = b.additive ? base + off + amp : off + amp;
+		}
+		if (b.min != null && Number.isFinite(b.min)) lo = Math.max(b.min, lo);
+		if (b.max != null && Number.isFinite(b.max)) hi = Math.min(b.max, hi);
+		const pad = Math.max(Math.abs(tr.scale?.[0] ?? 1), Math.abs(tr.scale?.[1] ?? 1), Math.abs(tr.scale?.[2] ?? 1));
+		if (axis === 0) {
+			expand(lo - pad, tr.position[1], tr.position[2]);
+			expand(hi + pad, tr.position[1], tr.position[2]);
+		} else if (axis === 1) {
+			expand(tr.position[0], lo - pad, tr.position[2]);
+			expand(tr.position[0], hi + pad, tr.position[2]);
+		} else {
+			expand(tr.position[0], tr.position[1], lo - pad);
+			expand(tr.position[0], tr.position[1], hi + pad);
 		}
 	}
 

@@ -12,10 +12,14 @@ const web = path.join(root, "web");
 const threePath = path.join(web, "vendor", "three.module.js");
 const parsePath = path.join(web, "parse.mjs");
 const viewerPath = path.join(web, "viewer.mjs");
+const rigUiPath = path.join(web, "vendor", "rig-ui.mjs");
+const rigUiCssPath = path.join(web, "vendor", "rig-ui.css");
+const docUiPath = path.join(web, "doc-ui.mjs");
 const editorPath = path.join(web, "editor.mjs");
 const sharePath = path.join(web, "share.mjs");
 const shaderPath = path.join(web, "shader.mjs");
 const validatePath = path.join(web, "validate.mjs");
+const storyPath = path.join(web, "story.mjs");
 const tuiEnginePath = path.join(web, "tui", "engine.mjs");
 const tuiKernPath = path.join(web, "tui", "kern.mjs");
 const tuiDrawPath = path.join(web, "tui", "draw.mjs");
@@ -35,10 +39,14 @@ if (!fs.existsSync(threePath)) {
 const threeSrc = fs.readFileSync(threePath, "utf8");
 let parseSrc = fs.readFileSync(parsePath, "utf8");
 const viewerSrc = fs.readFileSync(viewerPath, "utf8");
+const rigUiSrc = fs.readFileSync(rigUiPath, "utf8");
+const rigUiCss = fs.readFileSync(rigUiCssPath, "utf8");
+const docUiSrc = fs.readFileSync(docUiPath, "utf8");
 const editorSrc = fs.readFileSync(editorPath, "utf8");
 const shareSrc = fs.readFileSync(sharePath, "utf8");
 const shaderSrc = fs.readFileSync(shaderPath, "utf8");
 const validateSrc = fs.readFileSync(validatePath, "utf8");
+const storySrc = fs.readFileSync(storyPath, "utf8");
 const tuiEngineSrc = fs.readFileSync(tuiEnginePath, "utf8");
 const tuiKernSrc = fs.readFileSync(tuiKernPath, "utf8");
 const tuiDrawSrc = fs.readFileSync(tuiDrawPath, "utf8");
@@ -64,7 +72,11 @@ const parseUrl = URL.createObjectURL(new Blob([${JSON.stringify(parseSrc)}], { t
 const shareUrl = URL.createObjectURL(new Blob([${JSON.stringify(shareSrc)}], { type: "text/javascript" }));
 const shaderUrl = URL.createObjectURL(new Blob([${JSON.stringify(shaderSrc)}], { type: "text/javascript" }));
 const editorUrl = URL.createObjectURL(new Blob([${JSON.stringify(editorSrc)}], { type: "text/javascript" }));
+const rigUiUrl = URL.createObjectURL(new Blob([${JSON.stringify(rigUiSrc)}], { type: "text/javascript" }));
+const docUiBody = ${JSON.stringify(docUiSrc)}.replace(/from ["']\\.\\/vendor\\/rig-ui\\.mjs["']/, \`from "\${rigUiUrl}"\`);
+const docUiUrl = URL.createObjectURL(new Blob([docUiBody], { type: "text/javascript" }));
 const validateUrl = URL.createObjectURL(new Blob([${JSON.stringify(validateSrc)}], { type: "text/javascript" }));
+const storyUrl = URL.createObjectURL(new Blob([${JSON.stringify(storySrc)}], { type: "text/javascript" }));
 const tuiEngineUrl = URL.createObjectURL(new Blob([${JSON.stringify(tuiEngineSrc)}], { type: "text/javascript" }));
 const tuiKernUrl = URL.createObjectURL(new Blob([${JSON.stringify(tuiKernSrc)}], { type: "text/javascript" }));
 const tuiDrawBody = ${JSON.stringify(tuiDrawSrc)}
@@ -91,9 +103,11 @@ const viewerBody = ${JSON.stringify(viewerSrc)}
 	.replace(/from ["']\\.\\/shader\\.mjs["']/, \`from "\${shaderUrl}"\`);
 const appBody = ${JSON.stringify(appSrc)}
 	.replace(/from ["']\\.\\/viewer\\.mjs["']/, "from \\"__VIEWER__\\"")
+	.replace(/from ["']\\.\\/doc-ui\\.mjs["']/, \`from "\${docUiUrl}"\`)
 	.replace(/from ["']\\.\\/editor\\.mjs["']/, \`from "\${editorUrl}"\`)
 	.replace(/from ["']\\.\\/share\\.mjs["']/, \`from "\${shareUrl}"\`)
 	.replace(/from ["']\\.\\/validate\\.mjs["']/, \`from "\${validateUrl}"\`)
+	.replace(/from ["']\\.\\/story\\.mjs["']/, \`from "\${storyUrl}"\`)
 	.replace(/from ["']\\.\\/parse\\.mjs["']/, \`from "\${parseUrl}"\`)
 	.replace(/from ["']\\.\\/tui\\/index\\.mjs["']/, \`from "\${tuiUrl}"\`);
 
@@ -109,11 +123,16 @@ const out = `<!DOCTYPE html>
 	<meta charset="utf-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1" />
 	<title>RigViewer</title>
-	<style>${style}</style>
+	<style>${rigUiCss}\n${style}</style>
 	<script>
 		(function () {
-			var e = new URLSearchParams(location.search).get("embed");
+			var q = new URLSearchParams(location.search);
+			var e = q.get("embed");
 			if (e === "1" || e === "true") document.documentElement.classList.add("embed");
+			var edit = q.get("edit");
+			if (edit === "1" || edit === "true") document.documentElement.classList.add("edit");
+			else if (!document.documentElement.classList.contains("embed"))
+				document.documentElement.classList.add("doc");
 		})();
 	</script>
 </head>

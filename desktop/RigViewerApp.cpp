@@ -45,12 +45,53 @@ void RigViewerApp::parseCommandLineArgs(const rigkit::CommandLineArgs& args) {
 	}
 }
 
+void RigViewerApp::onUiAttached() {
+	m_uiWindowReady = false;
+	if (m_packsReady && m_engine) {
+		if (auto* packs = m_engine->getPackManager()) {
+			if (auto shellPack = packs->getPack<rigkit::rigDocumentShell>()) {
+				if (auto* ui = m_engine->getUiManager()) {
+					shellPack->shell().attachChrome(*ui, true, true);
+				}
+			}
+		}
+	}
+	attachAuthorChrome();
+}
+
+void RigViewerApp::attachAuthorChrome() {
+	m_mui = m_engine ? rigkit::authorMui(*m_engine) : nullptr;
+	if (!m_mui) {
+		return;
+	}
+	m_mui->addAllHostPanels();
+	m_mui->setGizmoOp(rigkit::IMui::GizmoOp::Select);
+	m_mui->setGizmoDrawer([this](float cx, float cy, float cw, float ch,
+								 rigkit::IMui::GizmoOp op) {
+		auto* ecs = m_engine ? m_engine->getECSManager() : nullptr;
+		if (!ecs || !m_doc.ok) {
+			return;
+		}
+		// GL present is full-window; gizmo SetRect/aspect must match. Clip to the
+		// dock hole so handles stay in the visible bed.
+		const float fw = static_cast<float>(m_engine->getWindowWidth());
+		const float fh = static_cast<float>(m_engine->getWindowHeight());
+		drawContractGizmo(*ecs, 0.f, 0.f, fw, fh, op, cx, cy, cw, ch);
+	});
+	m_mui->setWindowVisibility("Scene", true);
+	m_mui->setWindowVisibility("Properties", true);
+	m_mui->setWindowVisibility("Viewport", false);
+	ensureContractUiWindow();
+}
+
 void RigViewerApp::ensureContractUiWindow() {
 	if (m_uiWindowReady) {
 		return;
 	}
-	auto* ui = m_engine ? m_engine->getUiManager() : nullptr;
-	auto* wm = ui ? ui->getWindowManager() : nullptr;
+	if (!m_mui && m_engine) {
+		m_mui = rigkit::authorMui(*m_engine);
+	}
+	auto* wm = m_mui ? m_mui->getWindowManager() : nullptr;
 	if (!wm) {
 		return;
 	}
@@ -225,12 +266,10 @@ void RigViewerApp::setup() {
 		shell.setOnOpenPath([this](const std::string& path) { m_pendingPath = path; });
 		shell.setOpenFilters({".rig", ".json"});
 		shell.setOnNeedsPlayer([this]() {
-			// Playable document: surface the honesty window instead of a silent log.
+			// Playable document: show Skipped keys instead of only a log line.
 			window().title += "  [open in RigPlayer]";
 			if (auto* ui = m_engine->getUiManager()) {
-				if (auto* wm = ui->getWindowManager()) {
-					wm->showWindow("Skipped keys");
-				}
+				ui->setWindowVisibility("Skipped keys", true);
 			}
 		});
 		if (auto* ui = m_engine->getUiManager()) {
@@ -239,30 +278,7 @@ void RigViewerApp::setup() {
 		}
 	}
 
-	if (auto* ui = m_engine->getUiManager()) {
-		if (auto* mui = dynamic_cast<rigkit::Mui*>(ui)) {
-			mui->addAllHostPanels();
-			mui->setGizmoOp(rigkit::IMui::GizmoOp::Select);
-			mui->setGizmoDrawer([this](float cx, float cy, float cw, float ch,
-									   rigkit::IMui::GizmoOp op) {
-				auto* ecs = m_engine ? m_engine->getECSManager() : nullptr;
-				if (!ecs || !m_doc.ok) {
-					return;
-				}
-				// GL present is full-window; gizmo SetRect/aspect must match. Clip to the
-				// dock hole so handles stay in the visible bed.
-				const float fw = static_cast<float>(m_engine->getWindowWidth());
-				const float fh = static_cast<float>(m_engine->getWindowHeight());
-				drawContractGizmo(*ecs, 0.f, 0.f, fw, fh, op, cx, cy, cw, ch);
-			});
-			if (auto* wm = ui->getWindowManager()) {
-				wm->showWindow("Scene");
-				wm->showWindow("Properties");
-				wm->hideWindow("Viewport");
-			}
-		}
-	}
-	ensureContractUiWindow();
+	attachAuthorChrome();
 
 	if (!m_pendingPath.empty()) {
 		openPath(m_pendingPath);
@@ -322,10 +338,8 @@ void RigViewerApp::openPath(const std::string& path) {
 				shell.notifyNeedsPlayer();
 			}
 			if (auto* ui = m_engine->getUiManager()) {
-				if (auto* wm = ui->getWindowManager()) {
-					if (!result.skipped.empty()) {
-						wm->showWindow("Skipped keys");
-					}
+				if (!result.skipped.empty()) {
+					ui->setWindowVisibility("Skipped keys", true);
 				}
 			}
 		}

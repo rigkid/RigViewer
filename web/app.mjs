@@ -2,6 +2,7 @@
  * RigViewer web host — document-first present (ImTui only for rig.ui.*; ?edit=1 for IDE).
  */
 import { parseDocumentText, mountViewer, documentWantsShaderPreview } from "./viewer.mjs";
+import { mountDocUi } from "./doc-ui.mjs";
 import { validateDocument } from "./validate.mjs";
 import { createCodeEditor } from "./editor.mjs";
 import {
@@ -29,13 +30,26 @@ import {
 } from "./tui/index.mjs";
 
 const tuiCanvas = document.getElementById("tui");
-const view = document.getElementById("view");
+let view = document.getElementById("view");
+const codePane = document.getElementById("code-pane");
+const codeTabs = document.getElementById("code-tabs");
+const codeLang = document.getElementById("code-lang");
 const codeHost = document.getElementById("code-host");
+const docUiHost = document.getElementById("doc-ui");
 const fileInput = document.getElementById("file");
 const boot = document.getElementById("boot");
 const noteEl = document.getElementById("note");
 const emptyEl = document.getElementById("empty");
-const hostMore = document.getElementById("host-more");
+const docTitleEl = document.getElementById("doc-title");
+const docModeEl = document.getElementById("doc-mode");
+const hostIssuesBtn = document.getElementById("host-issues");
+const issuesDrawer = document.getElementById("issues-drawer");
+const issuesList = document.getElementById("issues-list");
+const issuesClose = document.getElementById("issues-close");
+const exToggle = document.getElementById("ex-toggle");
+const exDropdown = document.getElementById("ex-dropdown");
+const hostToggle = document.getElementById("host-toggle");
+const hostDropdown = document.getElementById("host-dropdown");
 const dataHost = document.getElementById("data-host");
 const hostDataBtn = document.getElementById("host-data");
 const embed = document.documentElement.classList.contains("embed");
@@ -52,6 +66,8 @@ const dock = new TuiDock();
 
 /** @type {{ dispose: () => void, invalidate?: () => void, getTime?: () => number, resize?: () => void } | null} */
 let handle = null;
+/** @type {{ dispose: () => void, refresh?: () => void } | null} */
+let docUiHandle = null;
 /** @type {string | null} */
 let currentText = null;
 /** @type {string} */
@@ -65,9 +81,9 @@ let currentReport = null;
 let storyScroll = 0;
 let hideStageForStory = false;
 
-const PREFS_KEY = "rigviewer.prefs.v1";
+const PREFS_KEY = "rigviewer.prefs.v2";
 function loadPrefs() {
-	const defaults = { shading: "auto", sphereResolution: 24 };
+	const defaults = { shading: "auto", sphereResolution: 48 };
 	try {
 		return { ...defaults, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") };
 	} catch {
@@ -123,9 +139,11 @@ function flashStatus(message) {
 	statusLine = message;
 }
 
+let noteTimer = 0;
 function syncNote() {
 	if (!noteEl) return;
-	if (!banner || bannerLevel === "ok") {
+	clearTimeout(noteTimer);
+	if (!banner) {
 		noteEl.hidden = true;
 		noteEl.textContent = "";
 		noteEl.className = "";
@@ -133,7 +151,56 @@ function syncNote() {
 	}
 	noteEl.hidden = false;
 	noteEl.textContent = banner;
-	noteEl.className = bannerLevel === "hard" ? "err" : "warn";
+	noteEl.className = bannerLevel === "hard" ? "err" : bannerLevel === "soft" ? "warn" : "";
+	if (bannerLevel === "ok") {
+		noteTimer = setTimeout(() => {
+			if (bannerLevel === "ok") {
+				banner = "";
+				bannerLevel = "";
+				noteEl.hidden = true;
+			}
+		}, 2600);
+	}
+}
+
+function syncTopbar() {
+	if (docTitleEl) {
+		docTitleEl.textContent = currentTitle || currentParsed?.title || "Untitled";
+	}
+	if (docModeEl) {
+		if (!currentParsed) {
+			docModeEl.hidden = true;
+		} else {
+			docModeEl.hidden = false;
+			docModeEl.textContent = documentWantsShaderPreview(currentParsed)
+				? "GLSL"
+				: currentParsed.stories?.length && !currentParsed.geometryCount
+					? "STORY"
+					: "SCENE";
+		}
+	}
+	if (hostIssuesBtn && issuesList) {
+		const errs = currentReport?.errors?.length || 0;
+		const warns = currentReport?.warnings?.length || 0;
+		const total = errs + warns;
+		if (total > 0) {
+			hostIssuesBtn.hidden = false;
+			hostIssuesBtn.classList.toggle("is-err", errs > 0);
+			hostIssuesBtn.textContent = errs > 0
+				? `${errs} error${errs === 1 ? "" : "s"}`
+				: `${warns} warning${warns === 1 ? "" : "s"}`;
+			issuesList.replaceChildren();
+			for (const it of currentReport.issues || []) {
+				const row = document.createElement("div");
+				row.className = `issue-row is-${it.level || "note"}`;
+				row.textContent = it.hint ? `${it.message} — ${it.hint}` : it.message;
+				issuesList.append(row);
+			}
+		} else {
+			hostIssuesBtn.hidden = true;
+			if (issuesDrawer) issuesDrawer.hidden = true;
+		}
+	}
 }
 
 function syncEmpty() {
@@ -141,11 +208,10 @@ function syncEmpty() {
 	const empty = !currentParsed;
 	if (emptyEl) emptyEl.hidden = !empty;
 	document.documentElement.classList.toggle("empty", empty);
-	if (hostMore) hostMore.hidden = empty || !coarsePointer;
 	if (empty) {
 		dataMode = false;
-		document.documentElement.classList.remove("host-show");
 	}
+	syncTopbar();
 	syncDataChrome();
 }
 
@@ -188,8 +254,11 @@ function formatDocText(text) {
 
 function syncDataChrome() {
 	document.documentElement.classList.toggle("data", dataMode);
-	if (hostDataBtn) hostDataBtn.textContent = dataMode ? "View" : "Data";
-	if (hostDataBtn) hostDataBtn.hidden = !documentFirst || !currentText;
+	if (hostDataBtn) {
+		hostDataBtn.textContent = dataMode ? "View" : "Data";
+		hostDataBtn.classList.toggle("is-active", dataMode);
+		hostDataBtn.hidden = !documentFirst || !currentText;
+	}
 }
 
 async function enterDataMode() {
@@ -197,7 +266,6 @@ async function enterDataMode() {
 	dataMode = true;
 	docEditor.setValue(formatDocText(currentText), { keepSelection: false });
 	syncDataChrome();
-	document.documentElement.classList.add("host-show");
 	docEditor.focus();
 }
 
@@ -233,19 +301,80 @@ function syncEditor() {
 	editor.setValue(code.text ?? "");
 }
 
+function resetViewCanvas() {
+	if (!view || !view.parentNode) return view;
+	const fresh = document.createElement("canvas");
+	fresh.id = view.id;
+	fresh.width = 128;
+	fresh.height = 128;
+	fresh.hidden = view.hidden;
+	view.replaceWith(fresh);
+	view = fresh;
+	return view;
+}
+
 function remountViewer() {
 	if (!currentParsed) return;
 	handle?.dispose();
+	resetViewCanvas();
 	handle = mountViewer(view, currentParsed, prefs);
 	lastStageKey = "";
+}
+
+function syncCodeTabs() {
+	if (!documentFirst || !codePane || !codeTabs) return;
+	const codes = currentParsed?.codes || [];
+	const hasCodes = codes.length > 0;
+	document.documentElement.classList.toggle("has-code", hasCodes);
+	codePane.hidden = !hasCodes;
+	if (codeHost) codeHost.hidden = !hasCodes;
+	codeTabs.replaceChildren();
+	if (!hasCodes) return;
+	const active = activeCode();
+	if (codeLang) codeLang.textContent = (active?.language || "text").toUpperCase();
+	for (const c of codes) {
+		const btn = document.createElement("button");
+		btn.type = "button";
+		btn.className = "code-tab" + (c.id === active?.id ? " is-active" : "");
+		btn.textContent = c.name || c.id;
+		btn.addEventListener("click", () => {
+			if (!currentParsed) return;
+			currentParsed.activeCodeId = c.id;
+			syncEditor();
+			syncCodeTabs();
+			handle?.invalidate?.();
+		});
+		codeTabs.append(btn);
+	}
+	lastStageKey = "";
+}
+
+function syncDocUi() {
+	docUiHandle?.dispose();
+	docUiHandle = null;
+	if (!documentFirst || !docUiHost) return;
+	if (!currentParsed) {
+		docUiHost.hidden = true;
+		return;
+	}
+	const hasCodes = (currentParsed.codes || []).length > 0;
+	docUiHandle = mountDocUi(docUiHost, currentParsed, panelAccess(), {
+		skipCodePanels: hasCodes,
+	});
 }
 
 function disposeAll() {
 	handle?.dispose();
 	handle = null;
+	resetViewCanvas();
+	docUiHandle?.dispose();
+	docUiHandle = null;
 	currentParsed = null;
 	lastStageKey = "";
+	document.documentElement.classList.remove("has-code");
+	if (codePane) codePane.hidden = true;
 	if (codeHost) codeHost.hidden = true;
+	if (docUiHost) docUiHost.hidden = true;
 	syncEmpty();
 }
 
@@ -263,6 +392,7 @@ function needsPlayer(parsed) {
 		(k) =>
 			k.startsWith("rig.pixel.") ||
 			k.startsWith("rig.music.") ||
+			k.startsWith("rig.synth.") ||
 			k.startsWith("rig.input.") ||
 			k.startsWith("rig.media.code"),
 	);
@@ -304,6 +434,8 @@ function showParsed(parsed, label, sourceText) {
 	flashStatus(parsed.title || "Untitled");
 	dock.setVisible(WIN.code, (parsed.codes || []).length > 0);
 	syncEditor();
+	syncCodeTabs();
+	syncDocUi();
 	syncEmpty();
 	if (needsPlayer(parsed)) {
 		setShareBanner("soft", "Open this document in RigPlayer to play.");
@@ -314,10 +446,12 @@ async function loadText(text, label) {
 	const report = validateDocument(text);
 	currentReport = report;
 	const serious = (report?.errors?.length || 0) + (report?.warnings?.length || 0);
-	dock.setVisible(WIN.issues, serious > 0);
+	if (!documentFirst) dock.setVisible(WIN.issues, serious > 0);
 
 	if (!report.doc) {
 		flashStatus(report.errors[0]?.message || "Invalid document");
+		syncTopbar();
+		if (documentFirst && issuesDrawer) issuesDrawer.hidden = false;
 		return false;
 	}
 
@@ -342,6 +476,7 @@ async function loadText(text, label) {
 			const n = report.errors.length + report.warnings.length;
 			flashStatus(`${parsed.title || "Untitled"} · ${n} issue${n === 1 ? "" : "s"}`);
 		}
+		syncTopbar();
 		return true;
 	} catch (err) {
 		flashStatus(`Load failed: ${err.message || err}`);
@@ -353,8 +488,10 @@ async function loadText(text, label) {
 			report.issues = [...report.errors, ...report.warnings, ...report.notes];
 			report.ok = false;
 			currentReport = report;
-			dock.setVisible(WIN.issues, true);
+			if (!documentFirst) dock.setVisible(WIN.issues, true);
 		}
+		syncTopbar();
+		if (documentFirst && issuesDrawer) issuesDrawer.hidden = false;
 		return false;
 	}
 }
@@ -430,6 +567,32 @@ async function restoreLocal() {
 }
 
 function runCmd(cmd) {
+	const EXAMPLE_PATHS = {
+		"ex-3d": "examples/demo-3d.json",
+		"ex-solar": "examples/demo-solar.json",
+		"ex-glsl": "examples/demo-gleditor.json",
+		"ex-2d": "examples/minimal-scene.json",
+		"ex-lfo": "examples/lfo-binding.json",
+		"ex-tool": "examples/portable-tool.json",
+	};
+	if (EXAMPLE_PATHS[cmd]) {
+		const target = EXAMPLE_PATHS[cmd];
+		if (dataMode) {
+			dataMode = false;
+			syncDataChrome();
+		}
+		void (async () => {
+			const ok = await tryFetch(srcCandidates(target));
+			if (ok && location.protocol !== "file:") {
+				const u = new URL(location.href);
+				u.searchParams.delete("doc");
+				u.searchParams.delete("local");
+				u.searchParams.set("src", target);
+				history.replaceState(null, "", u.pathname + u.search);
+			}
+		})();
+		return;
+	}
 	switch (cmd) {
 		case "open":
 			fileInput?.click();
@@ -445,27 +608,6 @@ function runCmd(cmd) {
 			break;
 		case "single":
 			location.href = new URL("rigviewer.html" + location.search, location.href).href;
-			break;
-		case "ex-3d":
-			location.search = "?src=examples/demo-3d.json";
-			break;
-		case "ex-solar":
-			location.search = "?src=examples/demo-solar.json";
-			break;
-		case "ex-glsl":
-			location.search = "?src=examples/demo-gleditor.json";
-			break;
-		case "ex-2d":
-			location.search = "?src=examples/minimal-scene.json";
-			break;
-		case "ex-ui":
-			location.search = "?src=examples/ui-panel.json";
-			break;
-		case "ex-lfo":
-			location.search = "?src=examples/lfo-binding.json";
-			break;
-		case "ex-tool":
-			location.search = "?src=examples/portable-tool.json";
 			break;
 		case "fullscreen":
 			if (document.fullscreenElement) void document.exitFullscreen();
@@ -497,25 +639,104 @@ document.getElementById("host-share")?.addEventListener("click", () => runCmd("c
 hostDataBtn?.addEventListener("click", () => {
 	void toggleDataMode();
 });
-emptyEl?.addEventListener("click", () => runCmd("open"));
-hostMore?.addEventListener("click", () => {
-	document.documentElement.classList.toggle("host-show");
+hostIssuesBtn?.addEventListener("click", () => {
+	if (issuesDrawer) issuesDrawer.hidden = !issuesDrawer.hidden;
 });
-if (documentFirst && !coarsePointer) {
-	window.addEventListener(
-		"pointermove",
-		(e) => {
-			if (!currentParsed && !dataMode) return;
-			if (dataMode) {
-				document.documentElement.classList.add("host-show");
-				return;
-			}
-			const show = e.clientY < 48 || document.getElementById("host")?.contains(e.target);
-			document.documentElement.classList.toggle("host-show", show);
-		},
-		{ passive: true },
-	);
+issuesClose?.addEventListener("click", () => {
+	if (issuesDrawer) issuesDrawer.hidden = true;
+});
+
+function closeExamplesMenu() {
+	if (exDropdown) exDropdown.hidden = true;
+	exToggle?.setAttribute("aria-expanded", "false");
 }
+function closeHostMenu() {
+	if (hostDropdown) hostDropdown.hidden = true;
+	hostToggle?.setAttribute("aria-expanded", "false");
+}
+exToggle?.addEventListener("click", (e) => {
+	e.stopPropagation();
+	closeHostMenu();
+	if (!exDropdown) return;
+	const open = exDropdown.hidden;
+	exDropdown.hidden = !open;
+	exToggle.setAttribute("aria-expanded", String(open));
+});
+hostToggle?.addEventListener("click", (e) => {
+	e.stopPropagation();
+	closeExamplesMenu();
+	if (!hostDropdown) return;
+	const open = hostDropdown.hidden;
+	hostDropdown.hidden = !open;
+	hostToggle.setAttribute("aria-expanded", String(open));
+});
+window.addEventListener("click", (e) => {
+	if (exDropdown && !exDropdown.hidden && !document.getElementById("ex-menu")?.contains(e.target)) {
+		closeExamplesMenu();
+	}
+	if (hostDropdown && !hostDropdown.hidden && !document.getElementById("host-menu")?.contains(e.target)) {
+		closeHostMenu();
+	}
+});
+const SHARED_EXAMPLES = new Set([
+	"examples/demo-3d.json",
+	"examples/minimal-scene.json",
+	"examples/demo-gleditor.json",
+	"examples/portable-tool.json",
+	"examples/demo-solar.json",
+	"examples/lfo-binding.json",
+]);
+async function switchHost(target) {
+	closeHostMenu();
+	if (target === "viewer") return;
+	const local = location.hostname === "127.0.0.1" || location.hostname === "localhost";
+	if (target === "kit") {
+		window.open("https://github.com/rigkid/RigKit", "_blank", "noopener");
+		return;
+	}
+	if (target === "site") {
+		const url = local ? `http://${location.hostname}:4173/` : "https://rig.works/";
+		window.open(url, "_blank", "noopener");
+		return;
+	}
+	if (target === "player") {
+		const base = local ? `http://${location.hostname}:4174/web/` : "https://player.rig.works/";
+		const u = new URL(base);
+		const cur = new URLSearchParams(location.search);
+		const theme = cur.get("theme");
+		if (theme) u.searchParams.set("theme", theme);
+		const docParam = cur.get("doc");
+		const srcParam = cur.get("src");
+		if (docParam) {
+			u.searchParams.set("doc", docParam);
+		} else if (srcParam && (/^https?:\/\//i.test(srcParam) || SHARED_EXAMPLES.has(srcParam))) {
+			u.searchParams.set("src", srcParam);
+		} else if (currentText) {
+			try {
+				const enc = await encodeDocPayload(currentText);
+				if (assessDocSize(enc).okToLink) u.searchParams.set("doc", enc.payload);
+			} catch {
+				/* open player cleanly without payload */
+			}
+		}
+		location.href = u.href;
+	}
+}
+document.querySelectorAll("[data-host]").forEach((btn) => {
+	btn.addEventListener("click", (e) => {
+		e.stopPropagation();
+		const target = btn.getAttribute("data-host");
+		if (target) void switchHost(target);
+	});
+});
+document.querySelectorAll("[data-cmd]").forEach((btn) => {
+	btn.addEventListener("click", (e) => {
+		e.stopPropagation();
+		closeExamplesMenu();
+		const cmd = btn.getAttribute("data-cmd");
+		if (cmd) runCmd(cmd);
+	});
+});
 const isFileDrag = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
 ["dragenter", "dragover"].forEach((ev) => {
 	window.addEventListener(ev, (e) => {
@@ -668,7 +889,6 @@ function menusForFrame() {
 				{ id: "ex-solar", label: "Solar system" },
 				{ id: "ex-glsl", label: "glEditor" },
 				{ id: "ex-2d", label: "2D scene" },
-				{ id: "ex-ui", label: "UI panel" },
 				{ id: "ex-lfo", label: "LFO" },
 				{ id: "ex-tool", label: "Portable tool" },
 			],
@@ -879,24 +1099,25 @@ function frameLoop(now) {
 	const dt = now - last;
 	fps = fps * 0.9 + (1000 / Math.max(dt, 0.01)) * 0.1;
 
-	if (!embed && tuiCanvas && tuiCtx) {
-		const { stagePx, codePx } = paintHost(now);
-		if (documentFirst) {
-			view.hidden = !currentParsed;
-			if (currentParsed && view) {
-				view.style.left = "0";
-				view.style.top = "0";
-				view.style.width = "100%";
-				view.style.height = "100%";
-				const w = view.clientWidth || Math.floor(view.getBoundingClientRect().width);
-				const h = view.clientHeight || Math.floor(view.getBoundingClientRect().height);
-				const stageKey = `${w}x${h}`;
-				if (w > 1 && h > 1 && stageKey !== lastStageKey) {
-					lastStageKey = stageKey;
-					handle?.resize?.();
-				}
+	if (documentFirst) {
+		view.hidden = !currentParsed;
+		if (currentParsed && view) {
+			view.style.left = "";
+			view.style.top = "";
+			view.style.width = "";
+			view.style.height = "";
+			const r = view.getBoundingClientRect();
+			const w = Math.round(r.width);
+			const h = Math.round(r.height);
+			const stageKey = `${w}x${h}`;
+			if (w > 1 && h > 1 && stageKey !== lastStageKey) {
+				lastStageKey = stageKey;
+				handle?.resize?.();
 			}
-		} else if (currentParsed && stagePx) {
+		}
+	} else if (!embed && tuiCanvas && tuiCtx) {
+		const { stagePx, codePx } = paintHost(now);
+		if (currentParsed && stagePx) {
 			placeRect(view, stagePx);
 			view.hidden = false;
 			const stageKey = `${Math.round(stagePx.w)}x${Math.round(stagePx.h)}`;
@@ -935,6 +1156,7 @@ function frameLoop(now) {
 
 function srcCandidates(s) {
 	if (/^([a-z]+:)?\/\//i.test(s) || s.startsWith("/")) return [s];
+	if (location.pathname.includes("/web/")) return ["../" + s, s];
 	return [s, "../" + s];
 }
 

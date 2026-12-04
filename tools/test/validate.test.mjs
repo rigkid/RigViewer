@@ -78,3 +78,34 @@ test("demo-solar example validates clean", () => {
 	assert.equal(r.ok, true, r.errors.map((e) => e.message).join("; "));
 	assert.equal(r.errors.length, 0);
 });
+
+test("RigWorks v2.0.0 spatial/paint schemas validate with zero unknown warnings", () => {
+	const r = validateDocument({
+		rig: "2.0.0",
+		document: { title: "Minimal scene" },
+		entities: [
+			{
+				id: "world",
+				components: {
+					"rig.meta.named": { name: "world" },
+					"rig.spatial.vertex": {},
+					"rig.spatial.transform": { position: [0, 0, 0] },
+					"rig.spatial.frame": { space: "2d", unit: "px", right: "+x", up: "-y", frontFace: "cw" },
+				},
+			},
+			{
+				id: "circle",
+				components: {
+					"rig.spatial.transform": { position: [100, 100, 0] },
+					"rig.spatial.relationship": { parent: "world" },
+					"rig.geometry.ellipse": { centerX: 0, centerY: 0, radiusX: 40, radiusY: 40 },
+					"rig.paint.fill_stroke": { fillRgba: [1, 0.4, 0.3, 1], strokeRgba: [1, 1, 1, 1], strokeWidth: 2 },
+					"rig.paint.stroke_style": { cap: "round", join: "round" },
+				},
+			},
+		],
+	});
+	assert.equal(r.ok, true, r.errors.map((e) => e.message).join("; "));
+	assert.equal(r.errors.length, 0);
+	assert.equal(r.warnings.length, 0, r.warnings.map((w) => w.message).join("; "));
+});

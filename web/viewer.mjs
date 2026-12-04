@@ -64,7 +64,7 @@ function meshMaterial(drawable, parsed, lit, shading = "auto") {
 	// primitives (sphere) always carry correct smooth normals, so "auto" rounds them.
 	const flat =
 		shading === "flat" || (shading === "auto" && drawable.kind !== "sphere" && !drawable.normals);
-	if (lit || matData) {
+	if (lit) {
 		const albedo = matData?.albedoRgb || drawable.paint?.fillRgba || [0.75, 0.75, 0.8];
 		const emissive = matData?.emissive || [0, 0, 0];
 		return new THREE.MeshStandardMaterial({
@@ -80,10 +80,11 @@ function meshMaterial(drawable, parsed, lit, shading = "auto") {
 			polygonOffsetUnits: 1,
 		});
 	}
+	const fill = matData?.albedoRgb || drawable.paint?.fillRgba || [0.75, 0.75, 0.8];
 	return new THREE.MeshBasicMaterial({
-		color: colorFromRgba(drawable.paint?.fillRgba || [0.75, 0.75, 0.8]),
-		transparent: opacityFromRgba(drawable.paint?.fillRgba) < 1,
-		opacity: opacityFromRgba(drawable.paint?.fillRgba),
+		color: colorFromRgba(fill),
+		transparent: opacityFromRgba(fill) < 1,
+		opacity: opacityFromRgba(fill),
 		side: THREE.DoubleSide,
 		depthWrite: false,
 	});
@@ -221,7 +222,7 @@ export function mountViewer(canvas, parsed, prefs = {}) {
 		} else if (d.kind === "sphere") {
 			// Explicit per-entity segments win; otherwise fall back to the
 			// viewer's default sphere-resolution preference (tessellated on present).
-			const w = d.widthSegments ?? prefs.sphereResolution ?? 24;
+			const w = d.widthSegments ?? prefs.sphereResolution ?? 48;
 			const h = d.heightSegments ?? Math.max(3, Math.round(w / 2));
 			const geo = sphereGeometry(d.radius, w, h);
 			const lit = isPersp && (parsed.lights?.length > 0 || d.materialId);
@@ -294,13 +295,13 @@ export function mountViewer(canvas, parsed, prefs = {}) {
 		scene.add(new THREE.AmbientLight(0xffffff, ambient));
 	}
 
-	// Paint solids without authored geometry → LED swatches (ui-panel / portable-tool).
+	// Paint solids: swatches when geometry-free, or live color binding onto the entity's fill mesh.
 	const ledMeshes = [];
 	const paintIds = Object.keys(parsed.paints || {});
 	if (paintIds.length && parsed.geometryCount === 0) {
 		paintIds.forEach((id, i) => {
 			const paint = parsed.paints[id];
-			const geo = new THREE.CircleGeometry(90, 48);
+			const geo = new THREE.CircleGeometry(90, 96);
 			const mat = new THREE.MeshBasicMaterial({
 				color: colorFromRgba(paint.rgba),
 				transparent: true,
@@ -312,6 +313,16 @@ export function mountViewer(canvas, parsed, prefs = {}) {
 			root.add(mesh);
 			ledMeshes.push({ mesh, mat, paintId: id });
 		});
+	} else if (paintIds.length) {
+		for (const id of paintIds) {
+			const g = groups.get(id);
+			if (!g) continue;
+			for (const child of g.children) {
+				if (child.isMesh && child.material?.color) {
+					ledMeshes.push({ mesh: child, mat: child.material, paintId: id });
+				}
+			}
+		}
 	}
 
 	let camera;
@@ -579,42 +590,40 @@ function makePanZoom(camera, canvas, onInteract) {
 }
 
 /**
- * Re-aim the camera so the projected scene bounds sit centered in the frame.
- * lookAt(bounds center) alone reads off-center in perspective — near geometry
- * projects larger, pushing the visual mass low and sideways. Only the aim
- * point moves; the camera stays where the document authored it.
+ * Aim at the scene center and pull the camera back along its authored ray if
+ * needed so the full bounding sphere fits cleanly in frame. Never shifts the
+ * aim point off-center for wide orbital/flat scenes (like demo-solar.json).
  */
 function recenterPerspective(camera, target, bounds) {
 	const { minX, minY, maxX, maxY, minZ = 0, maxZ = 0 } = bounds;
 	if (![minX, minY, maxX, maxY, minZ, maxZ].every(Number.isFinite)) return;
-	const corners = [];
-	for (const x of [minX, maxX])
-		for (const y of [minY, maxY]) for (const z of [minZ, maxZ]) corners.push(new THREE.Vector3(x, y, z));
-	// Each re-aim changes the projection slightly; a few passes settle it.
-	for (let pass = 0; pass < 4; pass++) {
-		camera.updateMatrixWorld();
-		let loX = Infinity;
-		let loY = Infinity;
-		let hiX = -Infinity;
-		let hiY = -Infinity;
-		for (const c of corners) {
-			const p = c.clone().project(camera);
-			loX = Math.min(loX, p.x);
-			loY = Math.min(loY, p.y);
-			hiX = Math.max(hiX, p.x);
-			hiY = Math.max(hiY, p.y);
-		}
-		const ndcX = (loX + hiX) / 2;
-		const ndcY = (loY + hiY) / 2;
-		const dist = camera.position.distanceTo(target);
-		const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * dist;
-		const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
-		const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
-		target.add(
-			right.multiplyScalar(ndcX * halfH * camera.aspect).add(up.multiplyScalar(ndcY * halfH))
-		);
-		camera.lookAt(target);
+	const cx = (minX + maxX) / 2;
+	const cy = (minY + maxY) / 2;
+	const cz = (minZ + maxZ) / 2;
+	const hx = (maxX - minX) / 2;
+	const hy = (maxY - minY) / 2;
+	const hz = (maxZ - minZ) / 2;
+	const radius = Math.hypot(hx, hy, hz);
+	target.set(cx, cy, cz);
+
+	const dir = camera.position.clone().sub(target);
+	let dist = dir.length();
+	if (dist < 1e-4) {
+		dir.set(0.6, 0.45, 0.75);
+		dist = 1;
 	}
+	dir.normalize();
+
+	if (radius > 1e-4) {
+		const vFov = THREE.MathUtils.degToRad(camera.fov);
+		const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(0.25, camera.aspect || 1));
+		const minHalf = Math.min(vFov, hFov) / 2;
+		const fitDist = (radius / Math.max(0.12, Math.sin(minHalf))) * 1.08;
+		if (dist < fitDist) {
+			camera.position.copy(target).addScaledVector(dir, fitDist);
+		}
+	}
+	camera.lookAt(target);
 	camera.updateMatrixWorld();
 }
 

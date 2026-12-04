@@ -1,50 +1,280 @@
 {
-  "rig": "0.9.0",
+  "rig": "2.0.0",
   "document": {
-    "title": "Portable LFO tool",
-    "defaultUnit": "px"
+    "title": "Kinetic Ring Tool"
   },
   "entities": [
     {
+      "id": "world",
+      "components": {
+        "rig.meta.named": { "name": "World", "stableId": "world" },
+        "rig.spatial.vertex": {},
+        "rig.spatial.transform": { "position": [0, 0, 0] },
+        "rig.spatial.frame": {
+          "space": "2d",
+          "unit": "px",
+          "right": "+x",
+          "up": "-y",
+          "frontFace": "cw"
+        }
+      }
+    },
+    {
+      "id": "track-outer",
+      "components": {
+        "rig.meta.named": { "name": "Outer track", "stableId": "track-outer" },
+        "rig.spatial.transform": { "position": [0, 0, 0] },
+        "rig.spatial.relationship": { "parent": "world" },
+        "rig.geometry.ring": {
+          "centerX": 0,
+          "centerY": 0,
+          "outerRadius": 162,
+          "innerRadius": 158
+        },
+        "rig.paint.fill_stroke": {
+          "fillRgba": [0.18, 0.23, 0.32, 0.9]
+        }
+      }
+    },
+    {
+      "id": "track-inner",
+      "components": {
+        "rig.meta.named": { "name": "Inner track", "stableId": "track-inner" },
+        "rig.spatial.transform": { "position": [0, 0, 0] },
+        "rig.spatial.relationship": { "parent": "world" },
+        "rig.geometry.ring": {
+          "centerX": 0,
+          "centerY": 0,
+          "outerRadius": 96,
+          "innerRadius": 93
+        },
+        "rig.paint.fill_stroke": {
+          "fillRgba": [0.15, 0.2, 0.28, 0.7]
+        }
+      }
+    },
+    {
+      "id": "core",
+      "components": {
+        "rig.meta.named": { "name": "Core star", "stableId": "core" },
+        "rig.spatial.transform": { "position": [0, 0, 0], "scale": [1, 1, 1] },
+        "rig.spatial.relationship": { "parent": "world" },
+        "rig.geometry.star": {
+          "centerX": 0,
+          "centerY": 0,
+          "radius": 52,
+          "innerRadius": 24,
+          "points": 6,
+          "rotationDegrees": -90
+        },
+        "rig.paint.fill_stroke": {
+          "fillRgba": [0.25, 0.65, 1, 0.95],
+          "strokeRgba": [0.7, 0.9, 1, 1],
+          "strokeWidth": 2
+        },
+        "rig.paint.solid": {
+          "rgba": [0.25, 0.65, 1, 0.95]
+        }
+      }
+    },
+    {
+      "id": "orb-a",
+      "components": {
+        "rig.meta.named": { "name": "Primary orb", "stableId": "orb-a" },
+        "rig.spatial.transform": { "position": [160, 0, 0] },
+        "rig.spatial.relationship": { "parent": "world" },
+        "rig.geometry.ellipse": {
+          "centerX": 0,
+          "centerY": 0,
+          "radiusX": 22,
+          "radiusY": 22
+        },
+        "rig.paint.fill_stroke": {
+          "fillRgba": [0.98, 0.56, 0.22, 1],
+          "strokeRgba": [1, 0.9, 0.75, 1],
+          "strokeWidth": 2
+        },
+        "rig.paint.solid": {
+          "rgba": [0.98, 0.56, 0.22, 1]
+        }
+      }
+    },
+    {
+      "id": "orb-b",
+      "components": {
+        "rig.meta.named": { "name": "Inner satellite", "stableId": "orb-b" },
+        "rig.spatial.transform": { "position": [0, -95, 0] },
+        "rig.spatial.relationship": { "parent": "world" },
+        "rig.geometry.regular_polygon": {
+          "centerX": 0,
+          "centerY": 0,
+          "radius": 15,
+          "sides": 4,
+          "rotationDegrees": 0
+        },
+        "rig.paint.fill_stroke": {
+          "fillRgba": [0.22, 0.85, 0.65, 1]
+        }
+      }
+    },
+    {
       "id": "lfo",
       "components": {
-        "rig.meta.named": { "name": "Pulse", "stableId": "lfo" },
+        "rig.meta.named": { "name": "Pulse LFO", "stableId": "lfo" },
         "rig.mod.lfo": {
           "waveform": "sine",
-          "frequency": 1.25,
-          "amplitude": 0.8,
+          "frequency": 0.65,
+          "amplitude": 0.28,
+          "offset": 1.0,
+          "phase": 0
+        }
+      }
+    },
+    {
+      "id": "orbit-x",
+      "components": {
+        "rig.meta.named": { "name": "Orbit X", "stableId": "orbit-x" },
+        "rig.mod.lfo": {
+          "waveform": "sine",
+          "frequency": 0.35,
+          "amplitude": 160,
+          "offset": 0,
+          "phase": 0.25
+        }
+      }
+    },
+    {
+      "id": "orbit-y",
+      "components": {
+        "rig.meta.named": { "name": "Orbit Y", "stableId": "orbit-y" },
+        "rig.mod.lfo": {
+          "waveform": "sine",
+          "frequency": 0.35,
+          "amplitude": 160,
           "offset": 0,
           "phase": 0
         }
       }
     },
     {
-      "id": "tint",
+      "id": "sat-x",
       "components": {
-        "rig.meta.named": { "name": "Tint", "stableId": "tint" },
-        "rig.paint.solid": {
-          "rgba": [0.2, 0.7, 1, 1],
-          "cmyk": [0, 0, 0, 0]
+        "rig.meta.named": { "name": "Sat X", "stableId": "sat-x" },
+        "rig.mod.lfo": {
+          "waveform": "sine",
+          "frequency": 0.7,
+          "amplitude": 95,
+          "offset": 0,
+          "phase": 0
+        }
+      }
+    },
+    {
+      "id": "sat-y",
+      "components": {
+        "rig.meta.named": { "name": "Sat Y", "stableId": "sat-y" },
+        "rig.mod.lfo": {
+          "waveform": "sine",
+          "frequency": 0.7,
+          "amplitude": 95,
+          "offset": 0,
+          "phase": 0.25
+        }
+      }
+    },
+    {
+      "id": "bind-core-sx",
+      "components": {
+        "rig.mod.binding": {
+          "source": "lfo",
+          "target": "core",
+          "propertyKey": "scale.x",
+          "depth": 1,
+          "min": 0.3,
+          "max": 2.0,
+          "additive": false
+        }
+      }
+    },
+    {
+      "id": "bind-core-sy",
+      "components": {
+        "rig.mod.binding": {
+          "source": "lfo",
+          "target": "core",
+          "propertyKey": "scale.y",
+          "depth": 1,
+          "min": 0.3,
+          "max": 2.0,
+          "additive": false
+        }
+      }
+    },
+    {
+      "id": "bind-orb-x",
+      "components": {
+        "rig.mod.binding": {
+          "source": "orbit-x",
+          "target": "orb-a",
+          "propertyKey": "position.x",
+          "depth": 1,
+          "additive": false
+        }
+      }
+    },
+    {
+      "id": "bind-orb-y",
+      "components": {
+        "rig.mod.binding": {
+          "source": "orbit-y",
+          "target": "orb-a",
+          "propertyKey": "position.y",
+          "depth": 1,
+          "additive": false
+        }
+      }
+    },
+    {
+      "id": "bind-sat-x",
+      "components": {
+        "rig.mod.binding": {
+          "source": "sat-x",
+          "target": "orb-b",
+          "propertyKey": "position.x",
+          "depth": 1,
+          "additive": false
+        }
+      }
+    },
+    {
+      "id": "bind-sat-y",
+      "components": {
+        "rig.mod.binding": {
+          "source": "sat-y",
+          "target": "orb-b",
+          "propertyKey": "position.y",
+          "depth": 1,
+          "additive": false
         }
       }
     },
     {
       "id": "lfo-tool",
       "components": {
-        "rig.meta.named": { "name": "LFO tool", "stableId": "lfo-tool" },
+        "rig.meta.named": { "name": "Kinetic Controls", "stableId": "lfo-tool" },
         "rig.ui.panel": {
           "role": "mod.lfo",
           "order": 0,
           "visible": true,
-          "preferredWidth": 360,
-          "preferredHeight": 280
+          "preferredWidth": 280,
+          "preferredHeight": 320
         }
       }
     },
     {
-      "id": "grp-mod",
+      "id": "grp-pulse",
       "components": {
-        "rig.meta.named": { "name": "Modulator", "stableId": "grp-mod" },
+        "rig.meta.named": { "name": "Core Pulse", "stableId": "grp-pulse" },
         "rig.ui.group": {
           "panel": "lfo-tool",
           "parent": null,
@@ -55,14 +285,27 @@
       }
     },
     {
-      "id": "grp-look",
+      "id": "grp-orbit",
       "components": {
-        "rig.meta.named": { "name": "Look", "stableId": "grp-look" },
+        "rig.meta.named": { "name": "Outer Orbit", "stableId": "grp-orbit" },
         "rig.ui.group": {
           "panel": "lfo-tool",
           "parent": null,
           "order": 1,
-          "orientation": "horizontal",
+          "orientation": "vertical",
+          "collapsed": false
+        }
+      }
+    },
+    {
+      "id": "grp-color",
+      "components": {
+        "rig.meta.named": { "name": "Appearance", "stableId": "grp-color" },
+        "rig.ui.group": {
+          "panel": "lfo-tool",
+          "parent": null,
+          "order": 2,
+          "orientation": "vertical",
           "collapsed": false
         }
       }
@@ -70,16 +313,16 @@
     {
       "id": "ctrl-freq",
       "components": {
-        "rig.meta.named": { "name": "Frequency", "stableId": "ctrl-freq" },
+        "rig.meta.named": { "name": "Pulse Speed", "stableId": "ctrl-freq" },
         "rig.ui.control": {
           "panel": "lfo-tool",
-          "group": "grp-mod",
+          "group": "grp-pulse",
           "order": 0,
           "target": "lfo",
           "propertyKey": "frequency",
           "type": "float",
           "min": 0.05,
-          "max": 8,
+          "max": 4,
           "step": 0.05,
           "enabled": true,
           "readOnly": false,
@@ -90,20 +333,20 @@
     {
       "id": "ctrl-amp",
       "components": {
-        "rig.meta.named": { "name": "Amplitude", "stableId": "ctrl-amp" },
+        "rig.meta.named": { "name": "Pulse Depth", "stableId": "ctrl-amp" },
         "rig.ui.control": {
           "panel": "lfo-tool",
-          "group": "grp-mod",
+          "group": "grp-pulse",
           "order": 1,
           "target": "lfo",
           "propertyKey": "amplitude",
           "type": "float",
           "min": 0,
-          "max": 1,
+          "max": 0.65,
           "step": 0.01,
           "enabled": true,
           "readOnly": false,
-          "widget": "knob"
+          "widget": "slider"
         }
       }
     },
@@ -113,7 +356,7 @@
         "rig.meta.named": { "name": "Waveform", "stableId": "ctrl-wave" },
         "rig.ui.control": {
           "panel": "lfo-tool",
-          "group": "grp-mod",
+          "group": "grp-pulse",
           "order": 2,
           "target": "lfo",
           "propertyKey": "waveform",
@@ -126,16 +369,73 @@
       }
     },
     {
-      "id": "ctrl-tint",
+      "id": "ctrl-orbit-x",
       "components": {
-        "rig.meta.named": { "name": "Tint", "stableId": "ctrl-tint" },
+        "rig.meta.named": { "name": "Orbit X Speed", "stableId": "ctrl-orbit-x" },
         "rig.ui.control": {
           "panel": "lfo-tool",
-          "group": "grp-look",
+          "group": "grp-orbit",
           "order": 0,
-          "target": "tint",
+          "target": "orbit-x",
+          "propertyKey": "frequency",
+          "type": "float",
+          "min": 0.05,
+          "max": 2.0,
+          "step": 0.05,
+          "enabled": true,
+          "readOnly": false,
+          "widget": "slider"
+        }
+      }
+    },
+    {
+      "id": "ctrl-orbit-y",
+      "components": {
+        "rig.meta.named": { "name": "Orbit Y Speed", "stableId": "ctrl-orbit-y" },
+        "rig.ui.control": {
+          "panel": "lfo-tool",
+          "group": "grp-orbit",
+          "order": 1,
+          "target": "orbit-y",
+          "propertyKey": "frequency",
+          "type": "float",
+          "min": 0.05,
+          "max": 2.0,
+          "step": 0.05,
+          "enabled": true,
+          "readOnly": false,
+          "widget": "slider"
+        }
+      }
+    },
+    {
+      "id": "ctrl-core-color",
+      "components": {
+        "rig.meta.named": { "name": "Core Color", "stableId": "ctrl-core-color" },
+        "rig.ui.control": {
+          "panel": "lfo-tool",
+          "group": "grp-color",
+          "order": 0,
+          "target": "core",
           "propertyKey": "rgba",
-          "type": "vec4",
+          "type": "color",
+          "enabled": true,
+          "readOnly": false,
+          "widget": "color"
+        }
+      }
+    },
+    {
+      "id": "ctrl-orb-color",
+      "components": {
+        "rig.meta.named": { "name": "Orb Color", "stableId": "ctrl-orb-color" },
+        "rig.ui.control": {
+          "panel": "lfo-tool",
+          "group": "grp-color",
+          "order": 1,
+          "target": "orb-a",
+          "propertyKey": "rgba",
+          "type": "color",
           "enabled": true,
           "readOnly": false,
           "widget": "color"
@@ -148,8 +448,8 @@
         "rig.meta.named": { "name": "Reset phase", "stableId": "act-reset" },
         "rig.ui.action": {
           "panel": "lfo-tool",
-          "group": "grp-mod",
-          "order": 3,
+          "group": "grp-color",
+          "order": 2,
           "actionId": "lfo.resetPhase",
           "enabled": true
         }

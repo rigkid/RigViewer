@@ -8,12 +8,17 @@
 #include "ContractImport.h"
 #include "core/U_core.h"
 
+namespace rigkit {
+class Mui;
+}
+
 class RigViewerApp : public rigkit::IApp {
   public:
 	void parseCommandLineArgs(const rigkit::CommandLineArgs& args) override;
 	void setup() override;
 	void update(float dt) override;
 	void draw() override {}
+	void onUiAttached() override;
 
 	const rigkit::project::ContractImportResult& doc() const { return m_doc; }
 	rigkit::project::ContractImportResult& docMutable() { return m_doc; }
@@ -21,6 +26,7 @@ class RigViewerApp : public rigkit::IApp {
 
   private:
 	void openPath(const std::string& path);
+	void attachAuthorChrome();
 	void ensureContractUiWindow();
 	void resetOrbitFromCamera();
 	void applyOrbitToCamera();
@@ -30,6 +36,7 @@ class RigViewerApp : public rigkit::IApp {
 	std::string m_loadedPath;
 	bool m_packsReady = false;
 	bool m_uiWindowReady = false;
+	rigkit::Mui* m_mui = nullptr;
 	rigkit::project::ContractImportResult m_doc;
 	float m_timeSec = 0.f;
 

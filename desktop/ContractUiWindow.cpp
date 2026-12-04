@@ -18,7 +18,6 @@ using rigkit::project::ContractImportResult;
 using rigkit::project::contractGetFloat;
 using rigkit::project::contractGetRgba;
 using rigkit::project::contractGetString;
-using rigkit::project::contractRunAction;
 using rigkit::project::contractSetFloat;
 using rigkit::project::contractSetRgba;
 using rigkit::project::contractSetString;
@@ -126,17 +125,19 @@ void drawControl(ContractImportResult& doc, rigkit::MEcs& ecs, float timeSec,
 	}
 }
 
-void drawAction(ContractImportResult& doc, rigkit::MEcs& ecs, const ContractImportResult::Action& act) {
-	if (!act.enabled) {
+void drawAction(rigkit::MEcs& ecs, const ContractImportResult::Action& act) {
+	const bool canRun =
+		act.enabled && !act.actionId.empty() && ecs.getEventSystem().hasAction(act.actionId);
+	if (!canRun) {
 		ImGui::BeginDisabled();
 	}
 	ImGui::PushID(act.id.c_str());
 	const char* label = act.name.empty() ? act.actionId.c_str() : act.name.c_str();
-	if (ImGui::Button(label)) {
-		contractRunAction(ecs, doc, act.actionId);
+	if (ImGui::Button(label) && canRun) {
+		ecs.getEventSystem().triggerAction(act.actionId);
 	}
 	ImGui::PopID();
-	if (!act.enabled) {
+	if (!canRun) {
 		ImGui::EndDisabled();
 	}
 }
@@ -178,7 +179,7 @@ void appendItems(ContractImportResult& doc, rigkit::MEcs& ecs, float timeSec,
 
 	for (const auto& it : items) {
 		if (it.isAction) {
-			drawAction(doc, ecs, *static_cast<const ContractImportResult::Action*>(it.ptr));
+			drawAction(ecs, *static_cast<const ContractImportResult::Action*>(it.ptr));
 		} else {
 			drawControl(doc, ecs, timeSec,
 						*static_cast<const ContractImportResult::Control*>(it.ptr));
@@ -189,7 +190,7 @@ void appendItems(ContractImportResult& doc, rigkit::MEcs& ecs, float timeSec,
 } // namespace
 
 ContractUiWindow::ContractUiWindow(RigViewerApp* app)
-	: rigkit::IWindow("Contract UI", 0), m_app(app) {
+	: rigkit::ImGuiPanel("Contract UI", 0), m_app(app) {
 	setCategory("Contract");
 }
 
